@@ -268,7 +268,7 @@ def test_override_does_not_grant_qualification_even_at_confidence_one(monkeypatc
     c = checked()
     client, repo = api_client(monkeypatch, c)
     result = client.put(
-        "/company/MSFT/override",
+        "/admin/company/MSFT/override",
         headers={"Authorization": "Bearer qualification-unit-test-token"},
         json={
             "field_path": "cash_flow_statement.depreciation_amortization",
@@ -299,11 +299,27 @@ def test_unauthorized_http_correction_cannot_change_saved_record(monkeypatch, co
     before = asyncio.run(repo.get("MSFT")).model_dump(mode="json")
     before_versions = asyncio.run(repo.versions("MSFT"))
     response = client.put(
-        "/company/MSFT/override",
+        "/admin/company/MSFT/override",
         headers={"Authorization": authorization} if authorization else {},
         json={"field_path": "cash_flow_statement.depreciation_amortization", "value": "1"},
     )
     assert response.status_code == 401
+    assert asyncio.run(repo.get("MSFT")).model_dump(mode="json") == before
+    assert asyncio.run(repo.versions("MSFT")) == before_versions
+
+
+@pytest.mark.parametrize("authorization", [None, "Bearer wrong-owner-credential", "Bearer qualification-unit-test-token"])
+@pytest.mark.parametrize("suffix", ["", "/"])
+def test_retired_public_path_denies_even_legacy_injected_owner_credential(monkeypatch, authorization, suffix):
+    client, repo = api_client(monkeypatch, checked())
+    before = asyncio.run(repo.get("MSFT")).model_dump(mode="json")
+    before_versions = asyncio.run(repo.versions("MSFT"))
+    response = client.put(
+        "/company/MSFT/override" + suffix,
+        headers={"Authorization": authorization} if authorization else {},
+        json={"field_path": "cash_flow_statement.depreciation_amortization", "value": "1"},
+    )
+    assert response.status_code == 403
     assert asyncio.run(repo.get("MSFT")).model_dump(mode="json") == before
     assert asyncio.run(repo.versions("MSFT")) == before_versions
 

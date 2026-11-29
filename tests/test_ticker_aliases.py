@@ -56,7 +56,7 @@ def test_api_aliases_share_extract_read_value_and_correction(monkeypatch):
         assert a == client.get('/value/BRK-B/defaults').json()
         request = {'assumptions':a}
         assert client.post('/value/BRK.B',json=request).json() == client.post('/value/BRK-B',json=request).json()
-        updated = client.put('/company/BRK.B/override', headers={'Authorization': 'Bearer ticker-alias-owner-test-token'}, json={'field_path':'income_statement.operating_income','value':'250'})
+        updated = client.put('/admin/company/BRK.B/override', headers={'Authorization': 'Bearer ticker-alias-owner-test-token'}, json={'field_path':'income_statement.operating_income','value':'250'})
         assert updated.status_code == 200
         assert client.get('/company/BRK-B').json()['periods'][0]['income_statement']['operating_income']['value'] == '250'
         assert client.get('/comps/BRK.B').json()['target_ticker'] == 'BRK-B'
