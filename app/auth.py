@@ -1,20 +1,13 @@
-"""Bearer-token auth for destructive endpoints.
+"""Fail-closed owner credential checks for saved corrections and administration.
 
-This is a portfolio-demo auth scheme: a single shared token, set as
-VALUATE_OVERRIDE_TOKEN in the env. When set, /override requires
-`Authorization: Bearer <token>`; when unset (local dev), the endpoint
-runs without auth.
-
-The threat model is "random scraping / accidental corruption," not
-"sophisticated adversary." A production deployment would put both
-endpoints behind real per-user auth; the case study acknowledges this.
-
-The frontend's Next.js middleware injects the same token as a header on
-proxied requests (Vercel env var, never exposed to the browser).
+The public frontend never supplies this credential on a visitor's behalf.
+Trusted maintainers call the backend with their bearer credential explicitly.
+This shared-owner scheme does not record an individual reviewer identity.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 from typing import Optional
 
@@ -22,16 +15,16 @@ from fastapi import Header, HTTPException
 
 
 def require_override_auth(authorization: Optional[str] = Header(None)) -> None:
-    """FastAPI dependency: require `Authorization: Bearer <env-token>` on /override.
-
-    If VALUATE_OVERRIDE_TOKEN is unset, this is a no-op (local dev). Otherwise
-    a missing or mismatched header returns 401.
-    """
+    """Require a configured owner credential, including in local development."""
     expected = os.environ.get("VALUATE_OVERRIDE_TOKEN")
-    if not expected:
-        return  # Auth disabled — local dev or explicit "no token" mode
-
-    if authorization is None or authorization != f"Bearer {expected}":
+    if (
+        not expected
+        or not expected.strip()
+        or not authorization
+        or not hmac.compare_digest(
+            authorization.encode("utf-8"), f"Bearer {expected}".encode("utf-8")
+        )
+    ):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -40,13 +33,14 @@ def require_admin_auth(authorization: Optional[str] = Header(None)) -> None:
 
     The public frontend never injects this credential onto admin routes.
     """
-    import hmac
-
     expected = os.environ.get("VALUATE_OVERRIDE_TOKEN")
     if (
         not expected
+        or not expected.strip()
         or not authorization
-        or not hmac.compare_digest(authorization, "Bearer " + expected)
+        or not hmac.compare_digest(
+            authorization.encode("utf-8"), ("Bearer " + expected).encode("utf-8")
+        )
     ):
         raise HTTPException(
             status_code=401, detail="Administrator authorization required"

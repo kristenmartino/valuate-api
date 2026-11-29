@@ -22,12 +22,23 @@ from app.rate_limit import (
 # --- auth ---------------------------------------------------------------------
 
 
-def test_override_auth_is_noop_when_env_token_unset(monkeypatch):
-    """Local-dev mode: no env token → no auth check, no exception."""
-    monkeypatch.delenv("VALUATE_OVERRIDE_TOKEN", raising=False)
-    # Both missing header and any header should pass through
-    require_override_auth(authorization=None)
-    require_override_auth(authorization="Bearer literally-anything")
+@pytest.mark.parametrize("token", [None, "", "   "])
+@pytest.mark.parametrize("authorization", [None, "Bearer literally-anything"])
+def test_override_auth_fails_closed_without_configured_token(monkeypatch, token, authorization):
+    if token is None:
+        monkeypatch.delenv("VALUATE_OVERRIDE_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("VALUATE_OVERRIDE_TOKEN", token)
+    with pytest.raises(HTTPException) as exc_info:
+        require_override_auth(authorization=authorization)
+    assert exc_info.value.status_code == 401
+
+
+def test_override_auth_rejects_non_ascii_credential_without_server_error(monkeypatch):
+    monkeypatch.setenv("VALUATE_OVERRIDE_TOKEN", "secret-xyz")
+    with pytest.raises(HTTPException) as exc_info:
+        require_override_auth(authorization="Bearer invalid-\u00e9")
+    assert exc_info.value.status_code == 401
 
 
 def test_override_auth_rejects_missing_authorization(monkeypatch):

@@ -282,12 +282,12 @@ The server listens on `http://127.0.0.1:8000` by default. Without `DATABASE_URL`
 pytest tests/
 ```
 
-649 collected tests across 32 files: 648 are selected by default, and the network integration test is deselected. Check the current inventory with `pytest tests/ --collect-only -q`.
+659 collected tests across 32 files: 658 are selected by default, and the network integration test is deselected. Check the current inventory with `pytest tests/ --collect-only -q`.
 
 - `test_extraction.py` (26) — bugs that bit during development plus per-industry valuation math
 - `test_dcf.py` (7) — standard FCFF DCF, Monte Carlo, and sensitivity-grid math
 - `test_overrides.py` (10) — HITL override across every industry variant, with multi-period history preserved
-- `test_auth_and_rate_limit.py` (12) — bearer-token auth on `/override` and the IP rate limiter for `/extract` (incl. X-Forwarded-For spoof resistance)
+- `test_auth_and_rate_limit.py` (18) — bearer-token auth on `/override` and the IP rate limiter for `/extract` (incl. X-Forwarded-For spoof resistance)
 - `test_histogram_view.py` (4) — central-window binning, ties, sample accounting, and empty simulations
 - `test_equity_reconciliation.py` (22) — Prologis filing regression, parent versus consolidated equity, preserved values/results, same-filing backfill, unsafe-context rejection, and cached-record upgrade/failure behavior
 - `test_ticker_aliases.py` (7) — SEC lookup aliases, shared repository/value/correction state, and canonical Postgres keys
@@ -302,7 +302,7 @@ pytest tests/
 - `test_microsoft.py` (30) — pure D&A expense scope, five-year consistent repair, reconciled current/noncurrent debt, unsafe-fact rejection, preserved reviews and aggregate debt, fresh/saved failure behavior and valuation effects
 - `test_alphabet.py` (29) — carrying-value debt and current/noncurrent split, historical finance-lease scope, PPE-depreciation proxy disclosures, and preserved inputs
 - `test_filing_coverage.py` (63) — reviewed debt and cash-flow contracts, complete historical operands, unsafe-evidence rejection, source-only atomic repair, and saved-review preservation
-- `test_qualification.py` (54) — cold graph replays, filing/record/policy-bound qualification, public valuation gating, candidate publication, and preserved reviews
+- `test_qualification.py` (58) — cold graph replays, filing/record/policy-bound qualification, public valuation gating, candidate publication, and preserved reviews
 - `test_repository_persistence.py` (3) — PostgreSQL persistence across repository restarts, immutable revisions and evidence, and stale-write rejection
 - `test_statement_coverage.py` (30) — statement-role evidence, SBUX five-year recovery, separate historical borrowings, explicit zero-borrowing disclosures, source-only preflight, and atomic repair
 - `test_scoped_inputs.py` (49) — Oracle/Amazon source-only cold onboarding, exact lease/financing operands, five-year history, unsafe-source rejection, preserved optional reviews and rejected conflicting model reviews
@@ -347,10 +347,16 @@ Required env vars (set in the Railway project UI):
 | `SEC_USER_AGENT` | yes | SEC blocks requests without one. Format: `"Your Name your.email@domain.com"` |
 | `ANTHROPIC_API_KEY` | yes | Track B and segment extraction need it; `sk-ant-...` from `console.anthropic.com/settings/keys` |
 | `DATABASE_URL` | required in production; optional locally | Deployed startup fails without persistent storage. Use a service reference such as `${{Postgres.DATABASE_URL}}`. Local development may use in-memory storage. |
-| `VALUATE_OVERRIDE_TOKEN` | optional | When set, `PUT /company/{ticker}/override` requires `Authorization: Bearer <token>`. The Vercel frontend injects the same token via its `proxy.ts` from a same-named env var. When unset, `/override` runs unauthenticated (fine for local dev). |
+| `VALUATE_OVERRIDE_TOKEN` | required for corrections/admin | Backend-only owner credential. `PUT /company/{ticker}/override` always requires an explicit `Authorization: Bearer <token>`. Missing, empty or blank configuration denies writes, including locally. The public website blocks corrections and never supplies this credential. |
 | `VALUATE_EXTRACT_RATE_LIMIT` | optional | IP rate limit on `POST /extract`, format `<count>/<window-seconds>`. Default `10/3600`. Only `/extract` is limited, to bound retrieval load and potential AI usage; cached/source-only calls do not use Anthropic. Read endpoints are not limited. |
 | `VALUATE_DISABLE_STRUCTURED_LOGGING` | optional | Set to `1` to skip the JSON-per-request middleware (`app/logging_middleware.py`). Useful for local dev when reading plain Python tracebacks in stderr is preferable. |
 | `SENTRY_DSN` | optional | When set, FastAPI exceptions get reported to Sentry. Requires `pip install sentry-sdk[fastapi]` (commented out in `requirements.txt`; uncomment to bake in). Off by default; lazy-imports the SDK so the dep is opt-in. |
+
+### Owner correction workflow and rollout
+
+The public demo lets visitors inspect flagged values, recorded corrections and source notes, and adjust valuation scenarios. It does not offer shared-record editing or a reviewer login. Owner corrections use the existing backend `PUT /company/{ticker}/override` endpoint from an authenticated maintainer client. Keep the bearer credential out of URLs, browser code, command history and logs. A successful correction still invalidates record-bound qualification where appropriate; it is not permission to publish a valuation.
+
+Deploy the frontend boundary first, then the backend fail-closed check. Remove the obsolete `VALUATE_OVERRIDE_TOKEN` copy from the frontend hosting environment; only the backend and trusted maintainer tooling need it. No credential rotation or migration of saved financial records is required by this code change. Verify deployed frontend/backend commit identities and use unauthenticated rejection checks only; do not test a production correction against real shared records. The regression suite uses a disposable in-memory repository to prove rejected HTTP requests leave both the record and its revision history unchanged.
 
 ### Observability
 
@@ -391,9 +397,9 @@ This is an eval baseline over a curated public-filer set, not a guarantee across
 
 ### Auth + rate-limit model
 
-The threat model is "random scraping / accidental corruption," not "sophisticated adversary." The public correction route and the separate administrative routes are gated by the existing shared service credential; `/extract` is rate-limited by IP to limit retrieval load and potential Anthropic usage on paths that invoke AI. Cached and reviewed source-only paths do not require AI calls. A production deployment would put both behind real per-user auth.
+Shared corrections and administrative operations require an explicit owner bearer credential. The public website is read-only for saved financial records: it blocks correction requests before proxying and never injects the service credential. Maintainers submit corrections directly to the backend using their trusted client; `/extract` is rate-limited by IP to limit retrieval load and potential Anthropic usage on paths that invoke AI. Cached and reviewed source-only paths do not require AI calls. A production deployment would put both behind real per-user auth.
 
-In local development, leaving `VALUATE_OVERRIDE_TOKEN` unset disables authentication only for the public correction endpoint. All `/admin/*` routes still require a configured token, including locally. `/extract` remains rate-limited: when `VALUATE_EXTRACT_RATE_LIMIT` is unset, the default is 10 requests per hour per IP.
+Leaving `VALUATE_OVERRIDE_TOKEN` unset, empty or blank denies both corrections and `/admin/*` operations, including locally. Saved corrections retain prior revisions and trigger fresh qualification; the shared owner credential does not record an individual reviewer identity. `/extract` remains rate-limited: when `VALUATE_EXTRACT_RATE_LIMIT` is unset, the default is 10 requests per hour per IP.
 
 ## Universe
 
