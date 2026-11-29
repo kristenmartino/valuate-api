@@ -103,7 +103,7 @@ Repairs under the existing six-filing repair contracts require complete matching
 POST /extract { ticker } ──▶ Company (cached server-side)
                               │
                               ├──▶ GET  /company/{ticker}                    read cached
-                              ├──▶ PUT  /company/{ticker}/override           HITL correction (Bearer-token auth)
+                              ├──▶ PUT  /admin/company/{ticker}/override           HITL correction (Bearer-token auth)
                               ├──▶ GET  /value/{ticker}/defaults             starting Assumptions
                               ├──▶ POST /value/{ticker}                      DCF + MC + sensitivity
                               └──▶ GET  /comps/{ticker}                      peer multiples
@@ -247,7 +247,7 @@ Capex/revenue and cash-flow add-back/revenue start at equal-weight averages of a
 
 ## HITL overrides
 
-`PUT /company/{ticker}/override` accepts `{ field_path, value, source_quote? }` and replaces the LineItem at the given path with `source=USER_OVERRIDE`. Validation re-runs after every override so flags reflect the new state. The changed record needs fresh qualification before it can produce another public valuation.
+`PUT /admin/company/{ticker}/override` accepts `{ field_path, value, source_quote? }` and replaces the LineItem at the given path with `source=USER_OVERRIDE`. Validation re-runs after every override so flags reflect the new state. The changed record needs fresh qualification before it can produce another public valuation.
 
 Two repos back this:
 
@@ -282,7 +282,7 @@ The server listens on `http://127.0.0.1:8000` by default. Without `DATABASE_URL`
 pytest tests/
 ```
 
-659 collected tests across 32 files: 658 are selected by default, and the network integration test is deselected. Check the current inventory with `pytest tests/ --collect-only -q`.
+665 collected tests across 32 files: 664 are selected by default, and the network integration test is deselected. Check the current inventory with `pytest tests/ --collect-only -q`.
 
 - `test_extraction.py` (26) — bugs that bit during development plus per-industry valuation math
 - `test_dcf.py` (7) — standard FCFF DCF, Monte Carlo, and sensitivity-grid math
@@ -302,7 +302,7 @@ pytest tests/
 - `test_microsoft.py` (30) — pure D&A expense scope, five-year consistent repair, reconciled current/noncurrent debt, unsafe-fact rejection, preserved reviews and aggregate debt, fresh/saved failure behavior and valuation effects
 - `test_alphabet.py` (29) — carrying-value debt and current/noncurrent split, historical finance-lease scope, PPE-depreciation proxy disclosures, and preserved inputs
 - `test_filing_coverage.py` (63) — reviewed debt and cash-flow contracts, complete historical operands, unsafe-evidence rejection, source-only atomic repair, and saved-review preservation
-- `test_qualification.py` (58) — cold graph replays, filing/record/policy-bound qualification, public valuation gating, candidate publication, and preserved reviews
+- `test_qualification.py` (64) — cold graph replays, filing/record/policy-bound qualification, public valuation gating, candidate publication, and preserved reviews
 - `test_repository_persistence.py` (3) — PostgreSQL persistence across repository restarts, immutable revisions and evidence, and stale-write rejection
 - `test_statement_coverage.py` (30) — statement-role evidence, SBUX five-year recovery, separate historical borrowings, explicit zero-borrowing disclosures, source-only preflight, and atomic repair
 - `test_scoped_inputs.py` (49) — Oracle/Amazon source-only cold onboarding, exact lease/financing operands, five-year history, unsafe-source rejection, preserved optional reviews and rejected conflicting model reviews
@@ -347,14 +347,16 @@ Required env vars (set in the Railway project UI):
 | `SEC_USER_AGENT` | yes | SEC blocks requests without one. Format: `"Your Name your.email@domain.com"` |
 | `ANTHROPIC_API_KEY` | yes | Track B and segment extraction need it; `sk-ant-...` from `console.anthropic.com/settings/keys` |
 | `DATABASE_URL` | required in production; optional locally | Deployed startup fails without persistent storage. Use a service reference such as `${{Postgres.DATABASE_URL}}`. Local development may use in-memory storage. |
-| `VALUATE_OVERRIDE_TOKEN` | required for corrections/admin | Backend-only owner credential. `PUT /company/{ticker}/override` always requires an explicit `Authorization: Bearer <token>`. Missing, empty or blank configuration denies writes, including locally. The public website blocks corrections and never supplies this credential. |
+| `VALUATE_OVERRIDE_TOKEN` | required for corrections/admin | Backend-only owner credential. `PUT /admin/company/{ticker}/override` always requires an explicit `Authorization: Bearer <token>`. Missing, empty or blank configuration denies writes, including locally. The public website blocks corrections and never supplies this credential. |
 | `VALUATE_EXTRACT_RATE_LIMIT` | optional | IP rate limit on `POST /extract`, format `<count>/<window-seconds>`. Default `10/3600`. Only `/extract` is limited, to bound retrieval load and potential AI usage; cached/source-only calls do not use Anthropic. Read endpoints are not limited. |
 | `VALUATE_DISABLE_STRUCTURED_LOGGING` | optional | Set to `1` to skip the JSON-per-request middleware (`app/logging_middleware.py`). Useful for local dev when reading plain Python tracebacks in stderr is preferable. |
 | `SENTRY_DSN` | optional | When set, FastAPI exceptions get reported to Sentry. Requires `pip install sentry-sdk[fastapi]` (commented out in `requirements.txt`; uncomment to bake in). Off by default; lazy-imports the SDK so the dep is opt-in. |
 
 ### Owner correction workflow and rollout
 
-The public demo lets visitors inspect flagged values, recorded corrections and source notes, and adjust valuation scenarios. It does not offer shared-record editing or a reviewer login. Owner corrections use the existing backend `PUT /company/{ticker}/override` endpoint from an authenticated maintainer client. Keep the bearer credential out of URLs, browser code, command history and logs. A successful correction still invalidates record-bound qualification where appropriate; it is not permission to publish a valuation.
+The legacy `PUT /company/{ticker}/override` path is permanently denied with 403, even for a valid bearer credential. Older immutable frontend deployments can still inject their saved credential on that old path; retiring the backend path prevents those deployments from retaining write authority. Maintainer clients must use `PUT /admin/company/{ticker}/override` instead. No endpoint redirects an old correction into the new administrative route.
+
+The public demo lets visitors inspect flagged values, recorded corrections and source notes, and adjust valuation scenarios. It does not offer shared-record editing or a reviewer login. Owner corrections use the existing backend `PUT /admin/company/{ticker}/override` endpoint from an authenticated maintainer client. Keep the bearer credential out of URLs, browser code, command history and logs. A successful correction still invalidates record-bound qualification where appropriate; it is not permission to publish a valuation.
 
 Deploy the frontend boundary first, then the backend fail-closed check. Remove the obsolete `VALUATE_OVERRIDE_TOKEN` copy from the frontend hosting environment; only the backend and trusted maintainer tooling need it. No credential rotation or migration of saved financial records is required by this code change. Verify deployed frontend/backend commit identities and use unauthenticated rejection checks only; do not test a production correction against real shared records. The regression suite uses a disposable in-memory repository to prove rejected HTTP requests leave both the record and its revision history unchanged.
 

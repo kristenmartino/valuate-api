@@ -641,7 +641,14 @@ async def get_company(ticker: str) -> Company:
     return await _require_company(ticker)
 
 
-@app.put("/company/{ticker}/override", response_model=Company)
+@app.put("/company/{ticker}/override", include_in_schema=False)
+async def retired_public_override(ticker: str):
+    # Legacy frontend deployments can still inject the old service credential
+    # on this exact public path. Never accept it here, even when it is valid.
+    raise HTTPException(403, "Shared corrections require the authenticated administrative API.")
+
+
+@app.put("/admin/company/{ticker}/override", response_model=Company)
 async def override(
     ticker: str,
     req: OverrideRequest,
