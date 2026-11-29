@@ -289,6 +289,25 @@ def test_override_does_not_grant_qualification_even_at_confidence_one(monkeypatc
     assert qualify(amended, FixtureEdgar("MSFT").facts).status == "review_required"
 
 
+@pytest.mark.parametrize("configured", [True, False])
+@pytest.mark.parametrize("authorization", [None, "Bearer wrong-owner-credential"])
+def test_unauthorized_http_correction_cannot_change_saved_record(monkeypatch, configured, authorization):
+    company = checked()
+    client, repo = api_client(monkeypatch, company)
+    if not configured:
+        monkeypatch.delenv("VALUATE_OVERRIDE_TOKEN")
+    before = asyncio.run(repo.get("MSFT")).model_dump(mode="json")
+    before_versions = asyncio.run(repo.versions("MSFT"))
+    response = client.put(
+        "/company/MSFT/override",
+        headers={"Authorization": authorization} if authorization else {},
+        json={"field_path": "cash_flow_statement.depreciation_amortization", "value": "1"},
+    )
+    assert response.status_code == 401
+    assert asyncio.run(repo.get("MSFT")).model_dump(mode="json") == before
+    assert asyncio.run(repo.versions("MSFT")) == before_versions
+
+
 @pytest.mark.parametrize(
     "path,method",
     [
